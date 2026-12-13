@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpDir, startServer, until } from './helpers.mjs';
+import { spawnSync } from 'node:child_process';
+import { tmpDir, startServer, until, REPO } from './helpers.mjs';
 import { makeHome } from './fixtures.mjs';
 import { nodeId } from '../lib/states.mjs';
 
@@ -91,4 +92,27 @@ test('server: guards', async () => {
   try {
     assert.equal((await ro.post('/api/seen', { id: nodeId(h.ids.A2) })).status, 403);
   } finally { await ro.stop(); }
+});
+
+test('server: --frame-from lets one local origin frame the page', async () => {
+  const h = makeHome(tmpDir(), Date.now(), { empty: true });
+  const s = await startServer({ ...h, args: ['--frame-from', 'http://127.0.0.1:4747'] });
+  try {
+    const hd = (await s.raw('GET', '/')).headers;
+    assert.match(hd['content-security-policy'], /frame-ancestors http:\/\/127\.0\.0\.1:4747(;|$)/);
+    assert.doesNotMatch(hd['content-security-policy'], /frame-ancestors 'none'/);
+    assert.equal(hd['x-frame-options'], undefined, 'X-Frame-Options cannot name an origin');
+    assert.match(hd['content-security-policy'], /frame-src 'none'/);
+  } finally { await s.stop(); }
+  const d = await startServer(h);
+  try {
+    const hd = (await d.raw('GET', '/')).headers;
+    assert.match(hd['content-security-policy'], /frame-ancestors 'none'/);
+    assert.equal(hd['x-frame-options'], 'DENY');
+  } finally { await d.stop(); }
+  for (const bad of ['https://127.0.0.1:4747', 'http://evil.example:80', 'http://127.0.0.1', 'http://127.0.0.1:4747/', 'http://127.0.0.1:99999', '*']) {
+    const r = spawnSync(process.execPath, [path.join(REPO, 'server.mjs'), '--frame-from', bad], { cwd: REPO, encoding: 'utf8', timeout: 10000 });
+    assert.equal(r.status, 2, bad);
+    assert.match(r.stderr, /--frame-from takes/, bad);
+  }
 });

@@ -580,3 +580,49 @@ test('team: each guard, the write and the log line', async () => {
   const line = JSON.parse(fs.readFileSync(logFile, 'utf8').trim());
   assert.deepEqual([line.helper, line.from.model, line.to.model], ['reviewer', 'sonnet', 'opus']);
 });
+
+// ---------------------------------------------------------------- round 3: files and who opened a headless session
+test('source: a written file keeps its base name only, on any system', () => {
+  const S = { side: false, tool: null, skill: '', launch: new Map(), closed: new Set(), files: new Map(), opens: [] };
+  const c = { session: sid(1), cwd: '/w/p', entry: 'cli' };
+  const feed = (content, t) => source.feedLine(S, JSON.stringify(assistantLine(c, t, { content })));
+  feed([toolUse('Write', { file_path: 'D:\\w\\proj\\a.md', content: 'x' }, 'toolu_1aaaaaaaa')], NOW);
+  feed([toolUse('Edit', { file_path: '/srv/w/proj/b.txt', old_string: 'a', new_string: 'b' }, 'toolu_2aaaaaaaa')], NOW + 1);
+  feed([toolUse('NotebookEdit', { notebook_path: 'rel/dir/c.ipynb', new_source: 'x' }, 'toolu_3aaaaaaaa')], NOW + 2);
+  feed([toolUse('Read', { file_path: '/srv/w/proj/read-only.txt' }, 'toolu_4aaaaaaaa')], NOW + 3);
+  feed([toolUse('Write', { file_path: '/other/dir/a.md', content: 'x' }, 'toolu_5aaaaaaaa')], NOW + 4);
+  assert.deepEqual([...S.files].sort((a, b) => b[1] - a[1]).map((x) => x[0]), ['a.md', 'c.ipynb', 'b.txt']);
+  assert.equal(source.baseName('/a/b/'), 'b');
+  assert.equal(source.baseName(''), '');
+});
+test('source: only a command that starts with claude -p or --print counts as opening a session', () => {
+  const S = { side: false, tool: null, skill: '', launch: new Map(), closed: new Set(), files: new Map(), opens: [] };
+  const c = { session: sid(1), cwd: '/w/p', entry: 'cli' };
+  const cmds = ['claude -p "x"', '  claude --print hi', 'claude.exe -p x', 'echo claude -p', 'claude-p x', 'claude --help', 'claude -pp'];
+  cmds.forEach((command, k) => source.feedLine(S, JSON.stringify(assistantLine(c, NOW + k, { content: [toolUse('Bash', { command }, `toolu_${k}bbbbbbbb`)] }))));
+  assert.deepEqual(S.opens, [[NOW, '/w/p'], [NOW + 1, '/w/p'], [NOW + 2, '/w/p']]);
+});
+test('brain: openerOf links a headless session only on solid evidence', async () => {
+  const { openerOf, OPEN_BEFORE_MS } = await import('../lib/brain.mjs');
+  const H = { session: 'h', entry: 'headless', cwd: '/w/p', t0: NOW };
+  const L = (session, opens, cwd = '/w/p') => ({ session, cwd, opens: opens.map((t) => [t, cwd]) });
+  const a = L('a', [NOW - 20000]);
+  assert.equal(openerOf(H, [H, a]).S, a);
+  assert.equal(openerOf(H, [H, a]).at, NOW - 20000);
+  assert.equal(openerOf(H, [H, L('a', [NOW - OPEN_BEFORE_MS - 1])]), null, 'too long before');
+  assert.equal(openerOf(H, [H, L('a', [NOW + 60000])]), null, 'after it started');
+  assert.equal(openerOf(H, [H, L('a', [NOW - 20000], '/w/other')]), null, 'another folder');
+  assert.equal(openerOf(H, [H, a, L('b', [NOW - 10000])]), null, 'two sessions could have');
+  assert.equal(openerOf({ ...H, entry: 'cli' }, [a]), null, 'not headless');
+  assert.equal(openerOf(H, [H, L('a', [NOW - 90000, NOW - 5000])]).at, NOW - 5000, 'the nearest launch');
+});
+test('brain: the delta fixture: opened by, unknown, and the files list', async () => {
+  const { B, node, h } = await brainOf({ heads: true });
+  assert.deepEqual(node('D2').openedBy, { id: nodeId(h.ids.D1), project: 'delta', at: node('D2').openedBy.at });
+  assert.equal(node('D3').openedBy, null);
+  assert.equal(node('D1').openedBy, undefined, 'only a headless session has the field');
+  assert.deepEqual(node('D1').files, ['part-10.txt', 'part-9.txt', 'part-8.txt', 'part-7.txt', 'part-6.txt', 'part-5.txt', 'part-4.txt', 'sheet.ipynb']);
+  assert.equal(node('D1').filesMore, 2);
+  assert.equal(node('D2').files, undefined);
+  assert.equal(B.nodes.filter((n) => n.parent === node('D1').parent).length, 3);
+});

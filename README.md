@@ -8,6 +8,7 @@ your token use, installed tools and helper settings. It is built only from the f
 - The server listens on `127.0.0.1` only and reads local files. It sends nothing anywhere.
 - The page shows numbers and names only: tool, skill, helper, MCP server, hook and plugin names, model and effort
   words, project labels (the last folder name), and the short label a session sets for itself with `--task`.
+- With **Files** on, a card shows the base names of the files a session wrote (`report.md`, never its folder).
 - It never shows a prompt, a reply, a command, a file path or a tool result.
 
 ## Requirements
@@ -39,6 +40,7 @@ Using a coding assistant (Claude Code, Codex, Cursor...)? Open the folder and as
 | `--data <dir>` | Where Got it, Park and the status files are kept (default: `./data`) |
 | `--catalog <file>` | Your own tools list (default: `./tools-catalog.json`) |
 | `--read-only` | Write nothing |
+| `--frame-from <origin>` | Let one local page show Threads in a frame: `http://127.0.0.1:<port>` or `http://localhost:<port>` only (default: no frames) |
 | `--help`, `--version` | |
 
 ## The five states
@@ -56,9 +58,15 @@ Got it. With hooks its own state wins.
 
 ## The tabs
 
-- **Brain**: you, your projects and their sessions, with helpers, tool tags, Got it and Park. A **Tree | Timeline** switch
-  shows them as a tree, or as today on one clock: a lane per session under its project, its helpers under it, a bar
-  for each busy stretch and a line at now. The picked session stays picked across the switch; the page remembers your choice.
+- **Brain**: one group per project, a card for each session (a terminal or an editor window) under it, with helpers, tool
+  tags, Got it and Park; the strip on top keeps the totals. Under a session hang its running helpers and the headless
+  sessions (`claude -p`) it opened: one opened by a session in the same folder just before it started says "opened by
+  <project> · <time>", any other says "opened by: unknown". Drag a project or a card to move it (mouse or finger);
+  a press without movement opens the drawer, **reset** puts every card back. Places are kept in this browser only.
+  **Files** (off at first) shows under each card the names of the files that session wrote or edited, newest first,
+  8 at most. A **Tree | Timeline** switch shows them as a tree, or as today on one clock: a lane per session under its
+  project, its helpers under it, a bar for each busy stretch and a line at now. The picked session stays picked across
+  the switch; the page remembers your choices.
 - **Details**: tokens (or list dollars) per day by model, per project, and per session with its largest context.
 - **Tools**: skills, helpers, MCP servers, hooks, plugins and commands, with how often each was used in 30 days.
 - **Team**: each helper file's model and effort, changed with one press.
@@ -80,8 +88,9 @@ Got it. With hooks its own state wins.
 
 ## Tests
 
-`npm test`. Pictures of the four tabs on made-up data, the Brain as Tree and Timeline, wide and at phone width: `npm run shot`
-(needs Chrome or Edge; the phone pictures need Node 22 or newer).
+`npm test`. Pictures of the four tabs on made-up data, the Brain as Tree (with Files on, with the drawer open) and
+Timeline, wide and at phone width: `npm run shot`. Page checks in a browser (the drawer stays still across a reload,
+dragging, Files, phone): `npm run ui`. Both need Chrome or Edge; the phone pictures and `npm run ui` need Node 22 or newer.
 
 ## Licence
 

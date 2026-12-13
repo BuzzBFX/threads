@@ -50,7 +50,7 @@
   // the Brain's layout: #brain/timeline or #brain/tree wins, else the one this viewer picked last
   const layoutOf = () => { const [v, l] = hashParts(); if (v === 'brain' && LAYOUTS.some(([k]) => k === l)) return l; return store.get(localStorage, 'threads-layout') === 'timeline' ? 'timeline' : 'tree'; };
   const ui = { view: viewOfHash(), brLayout: layoutOf(), brSel: null, brDone: false, brParkOpen: false, brHelpOpen: !NARROW.matches, brFocus: false, dragging: false, pending: false,
-    toolSort: 'az', toolQ: '', toolOpen: new Set() };
+    files: store.get(localStorage, 'threads-files') === 'on', drawerFor: null, toolSort: 'az', toolQ: '', toolOpen: new Set() };
   const data = { brain: null, details: null, tools: null, team: null };
   const errors = {};
   const feedbacks = new Map();
@@ -148,11 +148,14 @@
       h('h1', {}, h('b', { text: '//', 'aria-hidden': 'true' }), 'Threads'),
       h('nav', { class: 'br-tabs', 'aria-label': 'Tabs' }, VIEWS.map(([k, label]) => h('button', { class: ui.view === k ? 'on' : null, type: 'button', 'aria-current': ui.view === k ? 'page' : null, onclick: () => go(k) }, label))),
       ui.view === 'brain' ? h('div', { class: 'br-seg br-lay', role: 'group', 'aria-label': 'Brain layout' }, LAYOUTS.map(([k, label]) => h('button', { class: ui.brLayout === k ? 'on' : null, type: 'button',
-        'aria-pressed': ui.brLayout === k ? 'true' : 'false', title: k === 'tree' ? 'You, your projects and their sessions as a tree' : 'Today on one clock: one lane per session', onclick: () => setLayout(k) }, label))) : null,
+        'aria-pressed': ui.brLayout === k ? 'true' : 'false', title: k === 'tree' ? 'Your projects and their sessions as a tree' : 'Today on one clock: one lane per session', onclick: () => setLayout(k) }, label))) : null,
+      ui.view === 'brain' && ui.brLayout === 'tree' ? h('button', { class: `br-btn br-filesw${ui.files ? ' on' : ''}`, type: 'button', 'aria-pressed': ui.files ? 'true' : 'false',
+        title: 'Show the files each session wrote or edited (names only)', onclick: () => setFiles(!ui.files) }, h('span', { 'aria-hidden': 'true', text: ui.files ? '▣' : '□' }), 'Files') : null,
       h('div', { class: 'br-key', 'aria-label': 'Models' }, FAM_ORDER.filter((m) => fams.has(m)).map((m) => h('span', {}, brChip(m), FAM[m][1]))),
       sw);
   }
   function setMoney(m) { money = m; store.set(localStorage, 'threads-money', m); render(); }
+  function setFiles(on) { ui.files = on; store.set(localStorage, 'threads-files', on ? 'on' : 'off'); render(); }
   /** Tree or Timeline: the same data, the picked session stays picked. */
   function setLayout(l) {
     if (ui.brLayout === l) return;
@@ -190,37 +193,50 @@
       n.entry === 'headless' ? h('span', { class: 'br-hl', text: 'headless' }) : null, brTag(n.st, n));
     const l2 = h('div', { class: 'br-l2' }, brChip(n.model), h('span', { class: 'br-eff', text: n.effort || '' }), n.plus ? h('span', { class: 'br-plus', text: `+${n.plus}`, title: `${plural(n.plus, 'helper')} running` }) : null,
       h('span', { class: 'br-push br-tok', text: brTok(n.tokens, n.usd, true) }), h('span', { class: 'br-min', text: brMin(n.min) }), n.back ? h('span', { class: 'br-back', text: '↩ back from park' }) : null);
+    const by = n.entry === 'headless' ? h('div', { class: 'br-by', text: n.openedBy ? `opened by ${n.openedBy.project} · ${hhmm(n.openedBy.at)}` : 'opened by: unknown',
+      title: n.openedBy ? 'A session in the same folder ran claude -p just before this one started' : 'No session on this machine ran claude -p in this folder just before it started' }) : null;
+    const files = ui.files && ui.brLayout === 'tree' && n.files && n.files.length ? h('div', { class: 'br-files', 'aria-label': `Files it wrote, newest first: ${n.files.join(', ')}` },
+      n.files.map((f) => h('span', { class: 'br-fn', text: f, title: f })), n.filesMore ? h('span', { class: 'br-more', text: `+${n.filesMore}` }) : null) : null;
     return h('div', { class: `br-n br-c s-${n.st}${sel ? ' sel' : ''}`, 'data-id': n.id, tabindex: '0', role: 'button', 'aria-pressed': sel ? 'true' : 'false',
       'aria-label': `${nodeName(n)}: ${BR[n.st][1]}${n.waitJob ? ', waiting on a job' : ''}${brToolText(n) ? `. Using ${brToolText(n)}` : ''}`,
-      onclick: () => brSelect(n.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); brSelect(n.id); } } }, l1, l2, brTool(n), brActs(n));
+      onclick: () => brSelect(n.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); brSelect(n.id); } } }, l1, l2, by, brTool(n), files, brActs(n));
   }
   const WIRE = { run: 'live', await: 'await', wait: 'wait', idle: 'idle' };
 
-  /** The tree: you on top, one branch per project, its sessions under it, running helpers under each session. */
+  /**
+   * The tree: one group per project, its sessions under it; under each session its running helpers and the headless
+   * sessions it opened. A group and a session can be dragged (data-place); the wires follow.
+   */
   function brTree(B) {
     const edges = [];
-    const you = h('div', { class: `br-n br-root s-${B.you.st}`, 'data-id': 'you' },
-      h('div', { class: 'br-l1' }, brG(B.you.st), h('span', { class: 'br-nm', text: 'YOU' }), brTag(B.you.st)),
-      h('div', { class: 'br-l2' }, h('span', { text: `${plural(B.you.sessions, 'session')} · ${B.you.running} running` })));
     const cols = B.projects.map((p) => {
-      edges.push(['you', p.key, WIRE[p.st], NARROW.matches ? 'side' : null]);
       const nodes = B.nodes.filter((n) => n.parent === p.key);
-      const items = nodes.map((n) => {
-        edges.push([p.key, n.id, WIRE[n.st], 'side']);
+      const ids = new Set(nodes.map((n) => n.id));
+      const opened = new Map();
+      for (const n of nodes) { const o = n.openedBy; if (o && o.id !== n.id && ids.has(o.id)) (opened.get(o.id) || opened.set(o.id, []).get(o.id)).push(n); }
+      const placed = new Set();
+      const sess = (n, from, depth) => {
+        placed.add(n.id);
+        edges.push([from, n.id, WIRE[n.st], 'side']);
         const run = (n.helpers || []).filter((x) => x.st === 'run');
-        const kids = run.slice(0, 6).map((x, k) => {
+        const kids = run.map((x, k) => {
           edges.push([n.id, `${n.id}:h${k}`, 'live', 'side']);
           return h('div', { class: 'br-n br-mini br-h s-run', 'data-id': `${n.id}:h${k}`, title: `${x.role}: running${brToolText(x) ? ` · ${brToolText(x)}` : ''}`, onclick: () => brSelect(n.id) },
             brG('run'), brChip(x.model), h('span', { text: x.role }), brTool(x, 'br-tl in'));
         });
-        return [brNode(n), kids.length ? h('div', { class: 'br-kids' }, kids, run.length > 6 ? h('div', { class: 'br-more', text: `+${run.length - 6} more` }) : null) : null];
-      });
-      return h('div', { class: 'br-pcol' },
-        h('div', { class: `br-n br-mini br-proj s-${p.st}`, 'data-id': p.key, title: `${p.label}: ${plural(p.n, 'session')} on the tree` }, brG(p.st), h('b', { text: p.label }), h('span', { class: 'br-eff', text: String(p.n) })),
+        const heads = depth < 3 ? (opened.get(n.id) || []).filter((x) => !placed.has(x.id)).map((x) => sess(x, n.id, depth + 1)) : [];
+        return h('div', { class: 'br-sess', 'data-place': n.id, 'data-sess': n.id }, brNode(n),
+          kids.length || heads.length ? h('div', { class: 'br-kids' }, kids, heads) : null);
+      };
+      const tops = nodes.filter((n) => !(n.openedBy && n.openedBy.id !== n.id && ids.has(n.openedBy.id)));
+      const items = tops.map((n) => sess(n, p.key, 0));
+      for (const n of nodes) if (!placed.has(n.id)) items.push(sess(n, p.key, 0)); // a loop of openers: shown at the top
+      return h('div', { class: 'br-pcol', 'data-place': p.key },
+        h('div', { class: `br-n br-mini br-proj s-${p.st}`, 'data-id': p.key, title: `${p.label}: ${plural(p.n, 'session')} on the tree. Drag to move the group` }, brG(p.st), h('b', { text: p.label }), h('span', { class: 'br-eff', text: String(p.n) })),
         h('div', { class: 'br-col' }, items, p.more ? h('div', { class: 'br-more', text: `+${p.more} older` }) : null));
     });
-    const g = h('section', { class: 'br-graph br-tree', 'aria-label': 'You, your projects and their sessions' }, s('svg', { class: 'br-wires', 'aria-hidden': 'true' }),
-      h('div', { class: 'br-row0' }, you), h('div', { class: 'br-row1' }, cols));
+    const g = h('section', { class: 'br-graph br-tree', 'aria-label': 'Your projects and their sessions' }, s('svg', { class: 'br-wires', 'aria-hidden': 'true' }),
+      h('div', { class: 'br-row1' }, cols));
     g.brEdges = edges;
     return g;
   }
@@ -314,6 +330,8 @@
     const ago = brAgo(n);
     const left = h('div', { class: 'br-dl' },
       h('div', { class: 'br-dm', text: `${n.entry === 'headless' ? 'headless' : 'session'} · started ${when(n.started)}` }),
+      n.entry === 'headless' ? h('div', { class: 'br-dm', text: n.openedBy ? `opened by ${n.openedBy.project} · ${when(n.openedBy.at)}` : 'opened by: unknown' }) : null,
+      n.files && n.files.length ? h('div', { class: 'br-dm', text: `wrote ${n.files.join(', ')}${n.filesMore ? ` +${n.filesMore}` : ''}` }) : null,
       ago ? h('div', { class: `br-dm br-ago s-${st}`, text: ago }) : null,
       n.noHooks ? h('div', { class: 'br-dm', text: 'no status hooks: its state is read from its writes' }) : null,
       h('div', { class: 'br-foot' }, brActs(n, 'br-acts in'), brParkCtl(n)));
@@ -328,7 +346,10 @@
         h('span', { class: 'br-eff', text: x.eff || '' }), brTokEl(x.t, x.u), brBar((100 * (x.t || 0)) / max), h('span', { class: 'br-min', text: brMin(x.min) }))),
       n.helperMore ? h('div', { class: 'br-dm', text: `+${n.helperMore} more helpers` }) : null);
     const grip = h('div', { class: 'br-grip', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Drag to resize the drawer', title: 'Drag to resize' });
-    return h('section', { class: `br-drawer s-${st}`, 'aria-label': `${nodeName(n)}: ${BR[st][1]}` }, grip, head, h('div', { class: 'br-dbody' }, left, table));
+    // the slide-up plays when the drawer opens for a session, never when a reload draws the same drawer again
+    const enter = ui.drawerFor !== n.id;
+    ui.drawerFor = n.id;
+    return h('section', { class: `br-drawer s-${st}${enter ? ' enter' : ''}`, 'aria-label': `${nodeName(n)}: ${BR[st][1]}` }, grip, head, h('div', { class: 'br-dbody' }, left, table));
   }
   let drawerH = Number(store.get(sessionStorage, 'threads-drawer')) || null;
   function brDrawerSize() {
@@ -409,16 +430,24 @@
     if (!w) return;
     const hb = cv.querySelector('.br-helpers'), rw = hb ? hb.offsetWidth + 20 : 0;
     const dr = document.querySelector('.br-drawer');
-    const bw = w.offsetWidth || 1, bh = w.offsetHeight || 1;
+    // the world's own box, grown to take in any card dragged outside it (in world units)
+    const W0 = w.getBoundingClientRect(), wk = W0.width / (w.offsetWidth || 1) || 1;
+    let x0 = 0, y0 = 0, x1 = w.offsetWidth || 1, y1 = w.offsetHeight || 1;
+    for (const n of w.querySelectorAll('[data-place] .br-n')) {
+      const r = n.getBoundingClientRect();
+      x0 = Math.min(x0, (r.left - W0.left) / wk); y0 = Math.min(y0, (r.top - W0.top) / wk);
+      x1 = Math.max(x1, (r.right - W0.left) / wk + 8); y1 = Math.max(y1, (r.bottom - W0.top) / wk + 8);
+    }
+    const bw = x1 - x0, bh = y1 - y0;
     if (NARROW.matches) {
       // narrow: fit the width only and start at the top, under the zoom buttons and the helpers box; scroll by dragging
       const m = 8, top = hb ? hb.offsetTop + hb.offsetHeight + 12 : 52;
       const k = Math.max(KMIN, Math.min(1, (cv.clientWidth - 2 * m) / bw));
-      view = { k, tx: Math.max(m, (cv.clientWidth - bw * k) / 2), ty: top };
+      view = { k, tx: Math.max(m, (cv.clientWidth - bw * k) / 2) - x0 * k, ty: top - y0 * k };
     } else {
       const W = cv.clientWidth - rw, H = cv.clientHeight - (dr ? dr.offsetHeight : 0), m = 24;
       const k = Math.max(KMIN, Math.min(1, (W - 2 * m) / bw, (H - 2 * m) / bh));
-      view = { k, tx: Math.max(m, (W - bw * k) / 2), ty: m + Math.max(0, (H - 2 * m - bh * k) / 2) };
+      view = { k, tx: Math.max(m, (W - bw * k) / 2) - x0 * k, ty: m + Math.max(0, (H - 2 * m - bh * k) / 2) - y0 * k };
     }
     applyView(); saveView();
   }
@@ -431,6 +460,34 @@
     applyView(); saveView();
   }
   const pan = (dx, dy) => { if (!view) return; view = { ...view, tx: view.tx + dx, ty: view.ty + dy }; applyView(); saveView(); };
+
+  // ---- card places: a dragged group or session keeps its place for this viewer, by its hashed id. The place is kept
+  // in the coordinates of what holds it (the canvas for a group, its group or session for a session), so a session
+  // moves with its group, and a card nobody moved stays in the automatic layout.
+  const PLACE_KEY = 'threads-pos', PLACES_MAX = 300;
+  let places = {};
+  try { const v = JSON.parse(store.get(localStorage, PLACE_KEY) || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) places = v; } catch { /* no places */ }
+  const okPlace = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  function savePlaces() {
+    const keys = Object.keys(places);
+    for (const k of keys.slice(0, Math.max(0, keys.length - PLACES_MAX))) delete places[k];
+    store.set(localStorage, PLACE_KEY, JSON.stringify(places));
+  }
+  const setShift = (el, dx, dy) => { if (dx || dy) el.style.setProperty('transform', `translate(${dx}px, ${dy}px)`); else el.style.removeProperty('transform'); };
+  /** Puts each moved card at its kept place; offsetLeft / offsetTop are the automatic layout (transforms leave them alone). */
+  function applyPlaces(scope) {
+    for (const el of scope.querySelectorAll('[data-place]')) {
+      const p = places[el.dataset.place];
+      if (okPlace(p)) setShift(el, p[0] - el.offsetLeft, p[1] - el.offsetTop); else setShift(el, 0, 0);
+    }
+  }
+  function resetLayout() {
+    places = {};
+    try { localStorage.removeItem(PLACE_KEY); } catch { /* storage blocked */ }
+    const cv = document.querySelector('.br-canvas');
+    if (!cv) return;
+    applyPlaces(cv); fit(); brWires(cv);
+  }
   function showNode(id) {
     const cv = document.querySelector('.br-canvas'), n = id && cv && cv.querySelector(`.br-tree [data-id="${CSS.escape(id)}"]`);
     if (!n || !view) return;
@@ -460,14 +517,40 @@
   function canvas(kids, fixed) {
     const world = h('div', { class: 'br-world' }, kids);
     if (view) world.style.setProperty('transform', `translate(${view.tx}px, ${view.ty}px) scale(${view.k})`);
-    const btn = (label, title, fn) => h('button', { class: 'br-btn', type: 'button', title, 'aria-label': title, onclick: fn }, label);
-    const cv = h('section', { class: 'br-canvas', tabindex: '0', 'aria-label': 'The tree: drag to pan, wheel or pinch to zoom; arrows pan, + and - zoom, 0 fits' }, world,
-      h('div', { class: 'br-zoom', role: 'group', 'aria-label': 'Zoom' }, btn('+', 'Zoom in', () => zoom(1.2)), btn('−', 'Zoom out', () => zoom(1 / 1.2)), btn('fit', 'Fit the whole tree', fit)), fixed);
+    const btn = (label, title, fn, cls = '') => h('button', { class: `br-btn${cls ? ` ${cls}` : ''}`, type: 'button', title, 'aria-label': title, onclick: fn }, label);
+    const cv = h('section', { class: 'br-canvas', tabindex: '0', 'aria-label': 'The tree: drag the background to pan, drag a card or a project to move it, wheel or pinch to zoom; arrows pan, + and - zoom, 0 fits' }, world,
+      h('div', { class: 'br-zoom', role: 'group', 'aria-label': 'Zoom' }, btn('+', 'Zoom in', () => zoom(1.2)), btn('−', 'Zoom out', () => zoom(1 / 1.2)), btn('fit', 'Fit the whole tree', fit),
+        btn('reset', 'Reset layout: every moved card back in its place', resetLayout, 'br-reset')), fixed);
     const pts = new Map();
-    let drag = null, pinch = null, suppress = false;
+    let drag = null, pinch = null, suppress = false, move = null;
+    // a card or a project group follows the pointer once it moved 4px; a press without movement stays a click
+    const placeOf = (t) => {
+      if (t.closest('button, input, a, .br-drawer, .br-helpers, .br-zoom')) return null;
+      const handle = t.closest('.br-tree .br-c, .br-tree .br-proj');
+      return handle ? handle.closest('[data-place]') : null;
+    };
+    const endMove = () => {
+      const m = move;
+      move = null;
+      if (!m || !m.moved) return;
+      places[m.el.dataset.place] = [m.el.offsetLeft + m.dx, m.el.offsetTop + m.dy];
+      savePlaces();
+      m.el.classList.remove('moving'); cv.classList.remove('dragging');
+      ui.dragging = false;
+      if (ui.pending) { ui.pending = false; render(); }
+    };
     cv.addEventListener('wheel', (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      // a new press starts a new gesture: a finger drag fires no click, so its flag must not eat this press's click
+      if (!pts.size && !move) suppress = false;
+      const el = !pts.size && !move ? placeOf(e.target) : null;
+      if (el) {
+        const p = places[el.dataset.place];
+        const [dx, dy] = okPlace(p) ? [p[0] - el.offsetLeft, p[1] - el.offsetTop] : [0, 0];
+        move = { el, id: e.pointerId, x: e.clientX, y: e.clientY, dx0: dx, dy0: dy, dx, dy, moved: false };
+        return;
+      }
       if (e.target.closest(NOPAN)) return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { cv.setPointerCapture(e.pointerId); } catch { /* fine */ }
@@ -475,6 +558,20 @@
       if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; drag = null; }
     });
     cv.addEventListener('pointermove', (e) => {
+      if (move && e.pointerId === move.id) {
+        const sx = e.clientX - move.x, sy = e.clientY - move.y;
+        if (!move.moved && Math.hypot(sx, sy) < 4) return;
+        if (!move.moved) {
+          move.moved = true; suppress = true; ui.dragging = true;
+          try { cv.setPointerCapture(e.pointerId); } catch { /* fine */ }
+          move.el.classList.add('moving'); cv.classList.add('dragging');
+        }
+        const k = view ? view.k : 1;
+        move.dx = move.dx0 + sx / k; move.dy = move.dy0 + sy / k;
+        setShift(move.el, move.dx, move.dy);
+        if (!move.raf) move.raf = requestAnimationFrame(() => { if (move) move.raf = 0; brWires(cv); });
+        return;
+      }
       if (!pts.has(e.pointerId)) return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const r = cv.getBoundingClientRect();
@@ -494,13 +591,14 @@
       drag.x = e.clientX; drag.y = e.clientY;
     });
     const up = (e) => {
+      if (move && e.pointerId === move.id) { const was = move.moved; endMove(); if (was) brWires(cv); return; }
       pts.delete(e.pointerId);
       if (pts.size < 2) pinch = null;
       if (!pts.size) { drag = null; cv.classList.remove('dragging'); ui.dragging = false; if (ui.pending) { ui.pending = false; render(); } }
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
-    cv.addEventListener('click', (e) => { if (suppress) { suppress = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    cv.addEventListener('click', (e) => { if (suppress) { suppress = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
     cv.addEventListener('click', (e) => { if (ui.brSel && !e.target.closest('.br-n, .br-zoom, .br-helpers, .br-drawer')) { ui.brSel = null; render(); } });
     cv.addEventListener('dblclick', (e) => { if (!e.target.closest(NOPAN)) fit(); });
     cv.addEventListener('keydown', (e) => {
@@ -517,9 +615,12 @@
     if (!cv) return;
     canvasSize();
     brDrawerSize(); brDrawerGrip();
+    applyPlaces(cv);
     if (!view) fit(); else applyView();
     if (ui.brFocus) { showNode(ui.brSel); ui.brFocus = false; }
-    requestAnimationFrame(() => { brWires(cv); brHoverWires(cv); });
+    // the wires are drawn before the first paint of the new page (reading the boxes lays it out now): a reload never
+    // shows a frame without them
+    brWires(cv); brHoverWires(cv);
   }
   // crossing the narrow line changes the tree's shape: draw it again and fit it
   if (NARROW.addEventListener) NARROW.addEventListener('change', () => { view = null; ui.brHelpOpen = !NARROW.matches; if (ui.view === 'brain') render(); });
@@ -591,10 +692,10 @@
     const sel = ui.brSel ? B.nodes.find((n) => n.id === ui.brSel) || null : null;
     const hint = B.empty ? h('div', { class: 'br-hint', text: 'No Claude Code sessions found yet. Start one in any folder; it shows up here within 20 seconds.' })
       : !B.hooks ? h('div', { class: 'br-hint', text: 'Status hooks are not installed: "awaiting you" needs them (hooks/README.md).' }) : null;
-    const tree = ui.brLayout === 'timeline' ? null : B.nodes.length ? brTree(B) : h('div', { class: 'br-graph br-tree' }, h('div', { class: 'br-row0' }, h('div', { class: 'br-n br-root s-idle', 'data-id': 'you' },
-      h('div', { class: 'br-l1' }, brG('idle'), h('span', { class: 'br-nm', text: 'YOU' })), h('div', { class: 'br-l2' }, h('span', { text: B.empty ? 'no sessions yet' : 'nothing on the tree: quiet for 2 hours' })))));
+    const tree = ui.brLayout === 'timeline' ? null : B.nodes.length ? brTree(B) : h('div', { class: 'br-graph br-tree' }, h('div', { class: 'br-n br-none s-idle' },
+      h('div', { class: 'br-l1' }, brG('idle'), h('span', { class: 'br-nm', text: B.empty ? 'No sessions yet' : 'Nothing on the tree' })), h('div', { class: 'br-l2' }, h('span', { text: B.empty ? 'start one in any folder' : 'quiet for 2 hours' }))));
     return [brStrip(B), hint, ui.brDone ? brDoneList(B) : null, ui.brParkOpen && B.parked.length ? brParkList(B) : null, h('div', { class: 'br-fb' }, fbNode('br')),
-      h('div', { class: 'br-stage' }, ui.brLayout === 'timeline' ? brTimeline(B) : canvas([tree], helpersBox(B)), sel ? brDrawer(sel) : null)];
+      h('div', { class: 'br-stage' }, ui.brLayout === 'timeline' ? brTimeline(B) : canvas([tree], helpersBox(B)), sel ? brDrawer(sel) : ((ui.drawerFor = null), null))];
   }
 
   // ---------------------------------------------------------------- Details

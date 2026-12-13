@@ -50,7 +50,7 @@ function writeText(file, text, mtime = null) {
  * Writes the home under root. -> {claudeDir, dataDir, workDir, ids, CANARY, toolUseIds, folders, responses}
  * ids: {A1..A6, B1..B5, T1?, G1..}; CANARY: {where: string}; responses: unique response ids in the last 15 days.
  */
-export function makeHome(root, now = Date.now(), { empty = false, twin = false, many = 0 } = {}) {
+export function makeHome(root, now = Date.now(), { empty = false, twin = false, many = 0, heads = false } = {}) {
   const claudeDir = path.join(root, 'home', '.claude');
   const dataDir = path.join(root, 'data');
   const workDir = path.join(root, 'work');
@@ -168,6 +168,30 @@ export function makeHome(root, now = Date.now(), { empty = false, twin = false, 
     const last = now - 30 * MIN;
     writeLines(c.file, track([userLine(c, last - MIN, 'q'), assistantLine(c, last, { content: [{ type: 'text', text: 'a' }] })], last), last);
   }
+  if (heads) {
+    // delta: D1 runs `claude -p` and writes ten files; D2 is the headless session it opened (same folder, 20 s later);
+    // D3 is headless with no launch before it (opened by: unknown). The command and the folders hold canaries.
+    const p = proj('delta');
+    const c1 = session('D1', p);
+    const t0 = now - 14 * MIN, launch = now - 12 * MIN;
+    const writes = [];
+    for (let k = 1; k <= 10; k++) {
+      const dir = path.join(workDir, `dir-${C(`filedir${k}`)}`);
+      writes.push(toolUse(k === 3 ? 'NotebookEdit' : k % 2 ? 'Write' : 'Edit', k === 3 ? { notebook_path: path.join(dir, 'sheet.ipynb'), new_source: 'x' }
+        : { file_path: path.join(dir, k === 1 ? 'report.md' : `part-${k}.txt`), content: 'x', old_string: 'a', new_string: 'b' }, tid(`D1w${k}`)));
+    }
+    const lines1 = [
+      userLine(c1, t0, 'start the batch'),
+      assistantLine(c1, launch, { content: [toolUse('Bash', { command: `claude -p "summarize ${C('headcmd')}" --output-format json`, description: 'run' }, tid('D1bash'))] }),
+      toolResult(c1, launch + 30000, out.toolUseIds.at(-1), `{"result": "${C('headresult')}"}`),
+      ...writes.map((w, k) => assistantLine(c1, now - (13 - k) * MIN + 30000, { content: [w] })),
+    ];
+    writeLines(c1.file, track(lines1, now - 3 * MIN), now - 3 * MIN);
+    const c2 = session('D2', p, 'sdk-cli');
+    writeLines(c2.file, track([userLine(c2, launch + 20000, 'summarize'), assistantLine(c2, launch + 40000, { model: 'claude-sonnet-4-5', content: [{ type: 'text', text: 'sum' }] })], launch + 40000), launch + 40000);
+    const c3 = session('D3', p, 'sdk-cli');
+    writeLines(c3.file, track([userLine(c3, now - 50 * MIN, 'alone'), assistantLine(c3, now - 49 * MIN, { model: 'claude-sonnet-4-5', content: [{ type: 'text', text: 'one' }] })], now - 49 * MIN), now - 49 * MIN);
+  }
   if (many > 0) {
     const p = proj('gamma');
     for (let k = 0; k < many; k++) {
@@ -211,7 +235,7 @@ export function makeHome(root, now = Date.now(), { empty = false, twin = false, 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const dir = process.argv[2];
   if (!dir) { console.error('usage: node test/fixtures.mjs <dir>'); process.exit(2); }
-  const h = makeHome(path.resolve(dir), Date.now(), { twin: true });
+  const h = makeHome(path.resolve(dir), Date.now(), { twin: true, heads: true });
   const server = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server.mjs');
   console.log(`node "${path.relative(process.cwd(), server) || 'server.mjs'}" --claude "${h.claudeDir}" --data "${h.dataDir}"`);
 }

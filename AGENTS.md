@@ -20,7 +20,8 @@ on their machine. It listens on 127.0.0.1 only and sends nothing anywhere.
 - `lib/sources/`: everything that knows Claude Code's folders and line format; `index.mjs` picks the source.
 - `hooks/`: `status.mjs`, run by Claude Code's hooks or by hand, and its README.
 - `public/`: the page (`index.html`, `app.js`, `styles.css`, `favicon.svg`).
-- `test/`: the synthetic home (`fixtures.mjs`), unit, server, leak and repo tests, and `shot.mjs` for pictures.
+- `test/`: the synthetic home (`fixtures.mjs`), unit, server, leak and repo tests, `shot.mjs` for pictures and
+  `ui.mjs` for page checks in a headless browser (both through `cdp.mjs`; not part of `npm test`).
 
 ## Rules
 
@@ -30,10 +31,13 @@ on their machine. It listens on 127.0.0.1 only and sends nothing anywhere.
   server / hook event / plugin / command names, script file names, the `description:` line of a SKILL.md or helper
   file's frontmatter, the `name` and `line` of the user's own `tools-catalog.json`, project labels (the last segment
   of a session's working folder), a session's own task label (set by the user with `hooks/status.mjs --task`,
-  control characters removed, 48 characters at most), and the hashed ids `s-…` and `p-…`.
+  control characters removed, 48 characters at most), the base name of a file a session wrote (no folder), and the
+  hashed ids `s-…` and `p-…`.
   Never: a prompt, a reply, a command, a path, a result, a title, a session id, a tool-use id, the dashed project
   folder name, a full working folder, any value under an MCP server entry, any other settings value.
 - A new payload field needs a line in `test/leak.test.mjs` (and a canary in `test/fixtures.mjs` when it reads a new place).
+- Text that is only compared stays on the server: a `claude -p` command is tested to link a headless session to the
+  one that opened it, and only the hashed id, project label and time of that one are sent.
 - No dependencies. Node 20+, ES modules.
 - No personal paths or names in code, tests or docs.
 - Windows, macOS and Linux: build paths with `node:path`; split a foreign path on both separators.
@@ -61,11 +65,14 @@ const team = await readTeam(P.agentsDir);
 const c = await collect({ P, cache: createUsageCache(), prices: loadPrices(), team });
 const B = await buildBrain(c.sess, { dataDir: './data', total: c.total, team });
 // B.projects: each project and its state. B.nodes: each session with its state (run, await, wait, idle, done),
-// model, effort, tokens, dollars, minutes and its helpers (role, state, model, effort, tokens).
+// model, effort, tokens, dollars, minutes and its helpers (role, state, model, effort, tokens); a headless one has
+// openedBy ({id, project, at} of the session that ran `claude -p`, or null); files: base names it wrote, newest first.
 // B.today: today's busy stretches per project and session (and per helper), as [from, to] times.
 ```
 
 - A new tab: add a route to `GET_ROUTES` in `server.mjs`; in `public/app.js` add its `VIEWS`, `data`, `ENDPOINT` and
   `RENDER` entries and a `render…` function. The page fetches `/api/<name>` with its key, like the other tabs.
+- To show the whole page inside another local app, start the server with `--frame-from http://127.0.0.1:<its port>`:
+  that origin goes in `frame-ancestors` (no other origin can frame it) and X-Frame-Options is left out.
 - The other app's own data stays in that app's files or database; read it in the new route. Keep the payload rules
   above for anything that comes from Claude Code.

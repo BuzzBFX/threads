@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/unit.test.mjs test/server.test.mjs test/leak.test.mjs test/repo.test.mjs",
-    "shot": "node test/shot.mjs"
+    "shot": "node test/shot.mjs",
+    "ui": "node test/ui.mjs"
   }
 }

@@ -45,15 +45,18 @@ const TOKEN_BUF = Buffer.from(TOKEN);
 let PORT = 0;
 
 // ---------------------------------------------------------------- http helpers
+// --frame-from <origin>: that one local page may show Threads in a frame. X-Frame-Options cannot name an origin, so
+// it is left out then and frame-ancestors alone decides.
+const FRAME_FROM = args.frameFrom;
 const CSP = ["default-src 'self'", "img-src 'self' data:", "script-src 'self'", "style-src 'self'", "connect-src 'self'", "font-src 'self'",
-  "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'", "frame-src 'none'"].join('; ');
+  "object-src 'none'", "base-uri 'none'", "form-action 'none'", `frame-ancestors ${FRAME_FROM || "'none'"}`, "frame-src 'none'"].join('; ');
 
 function commonHeaders(res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', CSP);
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('X-Frame-Options', 'DENY');
+  if (!FRAME_FROM) res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
 }

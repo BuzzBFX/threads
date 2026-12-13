@@ -29,7 +29,7 @@ test('leak: no canary, id, path or settings value in any answer', async () => {
   const wait = waitNearMidnight(Date.now());
   if (wait) await new Promise((r) => setTimeout(r, wait));
   const root = tmpDir();
-  const h = makeHome(root, Date.now(), { twin: true, many: 3 });
+  const h = makeHome(root, Date.now(), { twin: true, many: 3, heads: true });
   const s = await startServer({ ...h, catalogText: JSON.stringify({ items: [{ name: 'resize', line: 'Resizes', match: 'resize.mjs' }] }) });
   const texts = [];
   try {
@@ -51,8 +51,18 @@ test('leak: no canary, id, path or settings value in any answer', async () => {
   assert.ok(Object.keys(h.CANARY).length >= 15);
   for (const [where, text] of texts) for (const b of banned) assert.ok(!text.includes(b), `${where} holds a banned string (${b.slice(0, 12)}...)`);
   assert.ok(texts.find(([w]) => w === '/api/brain')[1].includes('tidy the test data'), 'the session label is allowed');
+  const B = JSON.parse(texts.find(([w]) => w === '/api/brain')[1]);
+  // files: base names only (the folders hold canaries and are searched above)
+  const d1 = B.nodes.find((n) => n.id === nodeId(h.ids.D1));
+  assert.ok(d1.files.includes('part-10.txt') && d1.files.includes('sheet.ipynb'), 'a written file shows by its base name');
+  for (const n of B.nodes) for (const f of n.files || []) assert.ok(!/[\\/]/.test(f), 'a file name never holds a folder');
+  // opened by: a hashed id, a project label and a time; never the command (a canary, searched above)
+  const d2 = B.nodes.find((n) => n.id === nodeId(h.ids.D2)), d3 = B.nodes.find((n) => n.id === nodeId(h.ids.D3));
+  assert.deepEqual(Object.keys(d2.openedBy).sort(), ['at', 'id', 'project']);
+  assert.equal(d2.openedBy.id, nodeId(h.ids.D1)); assert.equal(d2.openedBy.project, 'delta'); assert.ok(Number.isFinite(d2.openedBy.at));
+  assert.equal(d3.openedBy, null);
   // the Timeline's `today` block: only hashed ids, project keys, numbers, role / state / model words
-  const T = JSON.parse(texts.find(([w]) => w === '/api/brain')[1]).today;
+  const T = B.today;
   assert.ok(T.rows.length > 0, 'the today block is searched above');
   const num = (sp) => sp.every((x) => x.length === 2 && x.every(Number.isFinite));
   for (const r of T.rows) {

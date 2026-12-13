@@ -75,15 +75,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .br-zoom { position: absolute; right: 10px; top: 10px; z-index: 3; display: flex; background: var(--bg); }
 .br-zoom .br-btn { width: 34px; justify-content: center; padding: 0; }
 .br-zoom .br-btn + .br-btn { border-left: 0; }
-.br-zoom .br-btn:last-child { width: 44px; }
+.br-zoom .br-btn:nth-child(n+3) { width: auto; padding: 0 9px; }
 
 /* the tree */
 .br-graph { position: relative; }
 .br-tree { display: flex; flex-direction: column; align-items: center; width: max-content; min-width: 320px; padding-bottom: 20px; }
-.br-row0 { display: flex; justify-content: center; }
-.br-row1 { display: flex; align-items: flex-start; gap: 40px; margin-top: 44px; }
-.br-pcol { display: flex; flex-direction: column; align-items: flex-start; min-width: 240px; }
+.br-row1 { display: flex; align-items: flex-start; gap: 40px; }
+/* a group and a session are each a positioned box: a dragged one is shifted from its place in the layout */
+.br-pcol { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-width: 240px; }
 .br-col { display: flex; flex-direction: column; gap: 12px; margin: 14px 0 0 24px; }
+.br-sess { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.br-pcol.moving, .br-sess.moving { z-index: 5; }
+.br-sess.moving > .br-c, .br-pcol.moving > .br-proj { box-shadow: 0 10px 26px rgba(0, 0, 0, .6); }
+.br-proj { cursor: move; }
 .br-kids { display: flex; flex-direction: column; gap: 8px; margin: -4px 0 0 24px; }
 .br-more { font-size: 11px; color: var(--mute); padding-left: 2px; }
 .br-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
@@ -105,7 +109,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .br-n.s-wait { border: 1px dashed var(--wait); }
 .br-n[role="button"] { cursor: pointer; }
 .br-n[role="button"]:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
-.br-root { border: 3px double var(--c, var(--line2)); min-width: 260px; }
+.br-none { margin: 40px; }
 .br-mini { min-width: 0; flex-direction: row; align-items: center; gap: 7px; padding: 3px 9px 3px 5px; font-weight: 700; font-size: 12px; }
 .br-proj { border-color: var(--c, var(--line2)); }
 .br-proj b { white-space: nowrap; }
@@ -124,6 +128,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .br-back { font-size: 9.5px; font-weight: 700; color: var(--idle); white-space: nowrap; }
 .br-tl { display: block; font-size: 11px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px; }
 .br-tl.in { display: inline; max-width: none; }
+.br-by { font-size: 11px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px; }
+/* the files a session wrote: base names, newest first */
+.br-files { display: flex; flex-wrap: wrap; gap: 3px 6px; max-width: 380px; padding-top: 3px; border-top: 1px dotted var(--line); }
+.br-fn { font-size: 10.5px; color: var(--ink2); border: 1px solid var(--line); padding: 0 4px; line-height: 1.35; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-fn::before { content: '▤ '; color: var(--mute); }
+.br-files .br-more { padding-left: 0; line-height: 1.5; }
+.br-filesw { margin-left: 12px; height: 26px; color: var(--ink2); }
+.br-filesw.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .br-n.sel .br-l1 { background: var(--ink); color: var(--bg); margin: -2px -4px 0; padding: 2px 4px; }
 .br-n.sel .br-l1 .br-g, .br-n.sel .br-l1 .br-st, .br-n.sel .br-l1 .br-hl { color: var(--bg); }
 .br-acts { display: flex; gap: 6px; padding-top: 2px; }
@@ -143,9 +155,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* the drawer */
 .br-drawer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-direction: column; background: var(--bg);
-  border: 1px solid var(--c, var(--line2)); border-top-width: 2px; box-shadow: 0 -12px 30px rgba(0, 0, 0, .55); animation: br-up .18s ease-out; cursor: default; }
+  border: 1px solid var(--c, var(--line2)); border-top-width: 2px; box-shadow: 0 -12px 30px rgba(0, 0, 0, .55); cursor: default; }
+/* only when it opens: a reload draws the same drawer again without the slide */
+.br-drawer.enter { animation: br-up .18s ease-out; }
 @keyframes br-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .br-drawer { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .br-drawer.enter { animation: none; } }
 .br-grip { height: 8px; cursor: ns-resize; flex: none; touch-action: none; position: relative; }
 .br-grip::after { content: ''; position: absolute; left: 50%; top: 2px; width: 44px; height: 3px; margin-left: -22px; background: var(--line2); }
 .br-dhead { display: flex; align-items: center; gap: 10px; padding: 2px 14px 8px; border-bottom: 1px solid var(--line); flex: none; font-size: 13px; min-width: 0; }
@@ -296,8 +310,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .br-strip > .br-cell:last-child:nth-child(even) { grid-column: 1 / -1; }
   /* the tree: projects stacked, one column, cards no wider than the phone */
   .br-tree { align-items: flex-start; }
-  .br-row0 { justify-content: flex-start; }
-  .br-row1 { flex-direction: column; gap: 22px; margin: 28px 0 0 24px; }
+  .br-row1 { flex-direction: column; gap: 22px; }
+  .br-files, .br-by { max-width: 280px; }
+  .br-filesw { margin-left: 8px; }
   .br-pcol { min-width: 0; }
   .br-n { max-width: 300px; }
   .br-tl { max-width: 280px; }
